@@ -49,6 +49,10 @@ extern "C" fn recv(fd CInt, buf MutPtr[CVoid], len USize, flags CInt) ISize
 @target(os = "macos")
 extern "C" fn send(fd CInt, buf Ptr[CVoid], len USize, flags CInt) ISize
 @target(os = "macos")
+extern "C" fn poll(fds MutPtr[CVoid], nfds CUInt, timeout CInt) CInt
+@target(os = "macos")
+extern "C" fn shutdown(fd CInt, how CInt) CInt
+@target(os = "macos")
 extern "C" fn close(fd CInt) CInt
 
 @target(os = "linux")
@@ -69,6 +73,10 @@ extern "C" fn getsockname(fd CInt, addr MutPtr[CVoid], addrlen MutPtr[CUInt]) CI
 extern "C" fn recv(fd CInt, buf MutPtr[CVoid], len USize, flags CInt) ISize
 @target(os = "linux")
 extern "C" fn send(fd CInt, buf Ptr[CVoid], len USize, flags CInt) ISize
+@target(os = "linux")
+extern "C" fn poll(fds MutPtr[CVoid], nfds CUInt, timeout CInt) CInt
+@target(os = "linux")
+extern "C" fn shutdown(fd CInt, how CInt) CInt
 @target(os = "linux")
 extern "C" fn close(fd CInt) CInt
 
@@ -137,6 +145,8 @@ fn net_set_reuse_and_nodelay(fd TcpFd, set_reuse Int) {
     if set_reuse != 0 {
         discard unsafe { setsockopt(fd.as_c_fd(), 65535i32, 4i32, opt_p, 4u32) }
     }
+    // SO_NOSIGPIPE (0x1022 = 4130) prevents SIGPIPE termination on closed peer writes.
+    discard unsafe { setsockopt(fd.as_c_fd(), 65535i32, 4130i32, opt_p, 4u32) }
     discard unsafe { setsockopt(fd.as_c_fd(), 6i32, 1i32, opt_p, 4u32) }
 }
 
@@ -420,4 +430,156 @@ pub fn rt_tcp_addr_str(fd Int, out_hdr Int) {
 @target(os = "windows")
 pub fn rt_tcp_addr_str(_fd Int, out_hdr Int) {
     net_write_port_addr_hdr(TcpPort.from(0), out_hdr)
+}
+
+@target(os = "macos")
+pub fn rt_tcp_read_nb(fd Int, buf_ptr Int, buf_len Int) Int {
+    if buf_ptr == 0 || buf_len <= 0 { return 0 }
+    let tfd = TcpFd.try_from(fd) ?? return -1
+    let n = unsafe {
+        recv(tfd.as_c_fd(), buf_ptr.as(MutPtr[CVoid]), buf_len.as(USize), 128i32)
+    }.as(Int)
+    if n < 0 {
+        let err = rt_os_last_errno()
+        if err == 35 || err == 4 { return -2 }
+        return -1
+    }
+    n
+}
+
+@target(os = "linux")
+pub fn rt_tcp_read_nb(fd Int, buf_ptr Int, buf_len Int) Int {
+    if buf_ptr == 0 || buf_len <= 0 { return 0 }
+    let tfd = TcpFd.try_from(fd) ?? return -1
+    let n = unsafe {
+        recv(tfd.as_c_fd(), buf_ptr.as(MutPtr[CVoid]), buf_len.as(USize), 64i32)
+    }.as(Int)
+    if n < 0 {
+        let err = rt_os_last_errno()
+        if err == 11 || err == 4 { return -2 }
+        return -1
+    }
+    n
+}
+
+@target(os = "windows")
+pub fn rt_tcp_read_nb(_fd Int, _buf_ptr Int, _buf_len Int) Int {
+    -1
+}
+
+@target(os = "macos")
+pub fn rt_tcp_write_nb(fd Int, buf_ptr Int, buf_len Int) Int {
+    if buf_ptr == 0 || buf_len <= 0 { return 0 }
+    let tfd = TcpFd.try_from(fd) ?? return -1
+    let n = unsafe {
+        send(tfd.as_c_fd(), buf_ptr.as(Ptr[CVoid]), buf_len.as(USize), 128i32)
+    }.as(Int)
+    if n < 0 {
+        let err = rt_os_last_errno()
+        if err == 35 || err == 4 { return -2 }
+        return -1
+    }
+    n
+}
+
+@target(os = "linux")
+pub fn rt_tcp_write_nb(fd Int, buf_ptr Int, buf_len Int) Int {
+    if buf_ptr == 0 || buf_len <= 0 { return 0 }
+    let tfd = TcpFd.try_from(fd) ?? return -1
+    // MSG_DONTWAIT (0x40 = 64) | MSG_NOSIGNAL (0x4000 = 16384) = 16448.
+    let n = unsafe {
+        send(tfd.as_c_fd(), buf_ptr.as(Ptr[CVoid]), buf_len.as(USize), 16448i32)
+    }.as(Int)
+    if n < 0 {
+        let err = rt_os_last_errno()
+        if err == 11 || err == 4 { return -2 }
+        return -1
+    }
+    n
+}
+
+@target(os = "windows")
+pub fn rt_tcp_write_nb(_fd Int, _buf_ptr Int, _buf_len Int) Int {
+    -1
+}
+
+@target(os = "macos")
+pub fn rt_tcp_poll(fd Int, mode Int, timeout_ms Int) Int {
+    let tfd = TcpFd.try_from(fd) ?? return -2
+    let ev = if mode == 0 { 1 } else { 4 }
+    let tms = if timeout_ms < 0 { 0 } else if timeout_ms > 60000 { 60000 } else { timeout_ms }
+    var pfd Int = (tfd.raw() & 4294967295) | (ev << 32)
+    let pr = unsafe { poll(MutPtr.of(pfd).as(MutPtr[CVoid]), 1u32, tms.as(CInt)) }.as(Int)
+    if pr < 0 {
+        if rt_os_last_errno() == 4 { return 0 }
+        return -1
+    }
+    if pr == 0 { return 0 }
+    let revents = (pfd >> 48) & 65535
+    if (revents & 32) != 0 { return -2 }
+    1
+}
+
+@target(os = "linux")
+pub fn rt_tcp_poll(fd Int, mode Int, timeout_ms Int) Int {
+    let tfd = TcpFd.try_from(fd) ?? return -2
+    let ev = if mode == 0 { 1 } else { 4 }
+    let tms = if timeout_ms < 0 { 0 } else if timeout_ms > 60000 { 60000 } else { timeout_ms }
+    var pfd Int = (tfd.raw() & 4294967295) | (ev << 32)
+    let pr = unsafe { poll(MutPtr.of(pfd).as(MutPtr[CVoid]), 1u32, tms.as(CInt)) }.as(Int)
+    if pr < 0 {
+        if rt_os_last_errno() == 4 { return 0 }
+        return -1
+    }
+    if pr == 0 { return 0 }
+    let revents = (pfd >> 48) & 65535
+    if (revents & 32) != 0 { return -2 }
+    1
+}
+
+@target(os = "windows")
+pub fn rt_tcp_poll(_fd Int, _mode Int, _timeout_ms Int) Int {
+    1
+}
+
+@target(os = "macos")
+pub fn rt_tcp_shutdown(fd Int, how Int) Int {
+    let tfd = TcpFd.try_from(fd) ?? return -1
+    let h CInt = if how <= 0 { 0i32 } else if how == 1 { 1i32 } else { 2i32 }
+    unsafe { shutdown(tfd.as_c_fd(), h) }.as(Int)
+}
+
+@target(os = "linux")
+pub fn rt_tcp_shutdown(fd Int, how Int) Int {
+    let tfd = TcpFd.try_from(fd) ?? return -1
+    let h CInt = if how <= 0 { 0i32 } else if how == 1 { 1i32 } else { 2i32 }
+    unsafe { shutdown(tfd.as_c_fd(), h) }.as(Int)
+}
+
+@target(os = "windows")
+pub fn rt_tcp_shutdown(_fd Int, _how Int) Int {
+    0
+}
+
+@target(os = "macos")
+pub fn rt_tcp_set_buf(fd Int, is_write Int, size Int) Int {
+    let tfd = TcpFd.try_from(fd) ?? return -1
+    let sz = if size < 1 { 1 } else if size > 67108864 { 67108864 } else { size }
+    var opt CInt = sz.as(CInt)
+    let optname CInt = if is_write != 0 { 4097i32 } else { 4098i32 }
+    unsafe { setsockopt(tfd.as_c_fd(), 65535i32, optname, MutPtr.of(opt).as(Ptr[CVoid]), 4u32) }.as(Int)
+}
+
+@target(os = "linux")
+pub fn rt_tcp_set_buf(fd Int, is_write Int, size Int) Int {
+    let tfd = TcpFd.try_from(fd) ?? return -1
+    let sz = if size < 1 { 1 } else if size > 67108864 { 67108864 } else { size }
+    var opt CInt = sz.as(CInt)
+    let optname CInt = if is_write != 0 { 7i32 } else { 8i32 }
+    unsafe { setsockopt(tfd.as_c_fd(), 1i32, optname, MutPtr.of(opt).as(Ptr[CVoid]), 4u32) }.as(Int)
+}
+
+@target(os = "windows")
+pub fn rt_tcp_set_buf(_fd Int, _is_write Int, _size Int) Int {
+    0
 }

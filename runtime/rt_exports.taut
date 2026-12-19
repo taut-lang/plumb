@@ -66,6 +66,31 @@ pub fn gantry_rt_tcp_addr_str(fd Int, out_hdr Int) {
     rt_tcp_addr_str(fd, out_hdr)
 }
 
+@ffi.export("gantry_rt_tcp_read_nb")
+pub fn gantry_rt_tcp_read_nb(fd Int, buf_ptr Int, buf_len Int) Int {
+    rt_tcp_read_nb(fd, buf_ptr, buf_len)
+}
+
+@ffi.export("gantry_rt_tcp_write_nb")
+pub fn gantry_rt_tcp_write_nb(fd Int, buf_ptr Int, buf_len Int) Int {
+    rt_tcp_write_nb(fd, buf_ptr, buf_len)
+}
+
+@ffi.export("gantry_rt_tcp_poll")
+pub fn gantry_rt_tcp_poll(fd Int, mode Int, timeout_ms Int) Int {
+    rt_tcp_poll(fd, mode, timeout_ms)
+}
+
+@ffi.export("gantry_rt_tcp_shutdown")
+pub fn gantry_rt_tcp_shutdown(fd Int, how Int) Int {
+    rt_tcp_shutdown(fd, how)
+}
+
+@ffi.export("gantry_rt_tcp_set_buf")
+pub fn gantry_rt_tcp_set_buf(fd Int, is_write Int, size Int) Int {
+    rt_tcp_set_buf(fd, is_write, size)
+}
+
 // Note: >4-arg runtime exports (`gantry_rt_slice_grow`, `gantry_rt_slice_grow_noscan`,
 // `gantry_rt_slice_copy`, `gantry_rt_str_concat`) carry `@ffi.export(...)` directly on their
 // implementations in `runtime/str_slice_map.taut` so Win64 (4 GPR arg regs) never emits >4-arg tailcalls.

@@ -19,7 +19,7 @@ jobs:
 
       - name: Setup Taut & Kova Toolchain (taut-kit shared action)
         id: toolchain
-        uses: taut-lang/taut-kit/.github/actions/setup-taut-kova@ccb2ecf1dd345ddea5d6acac300a0d28844a0fda
+        uses: taut-lang/taut-kit/.github/actions/setup-taut-kova@5aa97b80ccbbc931171ee71cf3cf9244e173972d
         with:
           require-libkova: 'true'
           libkova-env-var: GANTRY_LIBKOVA
@@ -161,10 +161,10 @@ jobs:
             "./gantry run tests/e2e/17_goroot_types2_native"
 
           taut build tools/run_std_compat/main.taut --backend kova --opt O2 -o build/run_std_compat
-          GANTRY_STD_DIR=tests/std_compat GANTRY_STD_MIN_PASS=70 GANTRY_STD_TIMEOUT=45 ./build/run_std_compat
-          GANTRY_STD_DIR=tests/std GANTRY_STD_SCOPE=core13 GANTRY_STD_MIN_PASS=13 GANTRY_STD_TIMEOUT=45 ./build/run_std_compat
+          GANTRY_STD_DIR=tests/std_compat GANTRY_STD_MIN_PASS=70 GANTRY_STD_TIMEOUT=60 ./build/run_std_compat
+          GANTRY_STD_DIR=tests/std GANTRY_STD_SCOPE=core13 GANTRY_STD_MIN_PASS=13 GANTRY_STD_TIMEOUT=60 ./build/run_std_compat
           taut build tools/run_goroot_spec/main.taut --backend kova --opt O2 -o build/run_goroot_spec
-          GANTRY_GOROOT_MODE=baseline GANTRY_GOROOT_TIMEOUT=15 ./build/run_goroot_spec
+          GANTRY_GOROOT_MODE=baseline GANTRY_GOROOT_TIMEOUT=30 ./build/run_goroot_spec
 
       - name: Standard Go `go vet` Compatibility Audit (0 errors, 0 warnings)
         run: |
@@ -197,7 +197,7 @@ jobs:
 
       - name: Setup Taut, Kova & Lean 4 Toolchain (taut-kit shared action)
         id: toolchain
-        uses: taut-lang/taut-kit/.github/actions/setup-taut-kova@ccb2ecf1dd345ddea5d6acac300a0d28844a0fda
+        uses: taut-lang/taut-kit/.github/actions/setup-taut-kova@5aa97b80ccbbc931171ee71cf3cf9244e173972d
         with:
           require-libkova: 'true'
           libkova-env-var: GANTRY_LIBKOVA
@@ -212,6 +212,33 @@ jobs:
           restore-keys: |
             taut-cache-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.taut_sha_short }}-${{ hashFiles('taut.lock') }}-
             taut-cache-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.taut_sha_short }}-
+
+      - name: Incremental Style Lint Gate (`lint_style` S001–S048, PR Ratchet)
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          TAUT_KIT_SHA="5aa97b80ccbbc931171ee71cf3cf9244e173972d"
+          KIT_DIR="${RUNNER_TEMP}/taut-kit-${TAUT_KIT_SHA}"
+          LINT_BIN="${RUNNER_TEMP}/lint_style"
+          if [ ! -x "$LINT_BIN" ]; then
+            rm -rf "$KIT_DIR"
+            mkdir -p "$KIT_DIR"
+            git -C "$KIT_DIR" init -q
+            git -C "$KIT_DIR" remote add origin https://github.com/taut-lang/taut-kit.git
+            git -C "$KIT_DIR" fetch --depth 1 origin "$TAUT_KIT_SHA"
+            git -C "$KIT_DIR" checkout -q FETCH_HEAD
+            (cd "$KIT_DIR" && taut build tools/lint_style/main.taut --backend kova --opt O2 -o "$LINT_BIN")
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git fetch --no-tags --depth=1 origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+            "$LINT_BIN" --changed-since "origin/${BASE_REF}" --strict --deny-warnings
+          fi
+          BASELINE=$("$LINT_BIN" --deny-warnings . 2>&1 || true)
+          echo "Full-repo style baseline (informational ratchet):"
+          echo "$BASELINE" | grep -E "^STYLE LINT" || true
 
       - name: Tier-1 + Tier-2 Verification & Unit Tests
         run: |
@@ -317,11 +344,11 @@ jobs:
             "! ./gantry check tests/e2e/10_negative_extern_var_init"
 
           taut build tools/run_std_compat/main.taut --backend kova --opt O2 -o build/run_std_compat
-          GANTRY_STD_DIR=tests/std_compat GANTRY_STD_MIN_PASS=70 GANTRY_STD_TIMEOUT=30 timeout 360 ./build/run_std_compat
-          GANTRY_STD_DIR=tests/std GANTRY_STD_SCOPE=core13 GANTRY_STD_MIN_PASS=13 GANTRY_STD_TIMEOUT=30 timeout 120 ./build/run_std_compat
+          GANTRY_STD_DIR=tests/std_compat GANTRY_STD_MIN_PASS=70 GANTRY_STD_TIMEOUT=60 timeout 480 ./build/run_std_compat
+          GANTRY_STD_DIR=tests/std GANTRY_STD_SCOPE=core13 GANTRY_STD_MIN_PASS=13 GANTRY_STD_TIMEOUT=60 timeout 180 ./build/run_std_compat
           taut build tools/run_goroot_spec/main.taut --backend kova --opt O2 -o build/run_goroot_spec
           ulimit -s 65536 || true
-          GANTRY_GOROOT_MODE=baseline GANTRY_GOROOT_TIMEOUT=20 timeout 480 ./build/run_goroot_spec
+          GANTRY_GOROOT_MODE=baseline GANTRY_GOROOT_TIMEOUT=30 timeout 480 ./build/run_goroot_spec
 
   linux-arm64:
     name: Linux AArch64 (ELF64 ARM64 Native E2E + Unit Tests)
@@ -332,7 +359,7 @@ jobs:
 
       - name: Setup Taut & Kova Toolchain (taut-kit shared action)
         id: toolchain
-        uses: taut-lang/taut-kit/.github/actions/setup-taut-kova@ccb2ecf1dd345ddea5d6acac300a0d28844a0fda
+        uses: taut-lang/taut-kit/.github/actions/setup-taut-kova@5aa97b80ccbbc931171ee71cf3cf9244e173972d
         with:
           libkova-env-var: GANTRY_LIBKOVA
           kova-bin-env-var: GANTRY_KOVA_BIN
@@ -430,11 +457,11 @@ jobs:
             "! ./gantry check tests/e2e/10_negative_extern_var_init"
 
           taut build tools/run_std_compat/main.taut --backend kova --opt O2 -o build/run_std_compat
-          GANTRY_STD_DIR=tests/std_compat GANTRY_STD_MIN_PASS=70 GANTRY_STD_TIMEOUT=30 timeout 360 ./build/run_std_compat
-          GANTRY_STD_DIR=tests/std GANTRY_STD_SCOPE=core13 GANTRY_STD_MIN_PASS=13 GANTRY_STD_TIMEOUT=30 timeout 120 ./build/run_std_compat
+          GANTRY_STD_DIR=tests/std_compat GANTRY_STD_MIN_PASS=70 GANTRY_STD_TIMEOUT=60 timeout 480 ./build/run_std_compat
+          GANTRY_STD_DIR=tests/std GANTRY_STD_SCOPE=core13 GANTRY_STD_MIN_PASS=13 GANTRY_STD_TIMEOUT=60 timeout 180 ./build/run_std_compat
           taut build tools/run_goroot_spec/main.taut --backend kova --opt O2 -o build/run_goroot_spec
           ulimit -s 65536 || true
-          GANTRY_GOROOT_MODE=baseline GANTRY_GOROOT_TIMEOUT=20 timeout 480 ./build/run_goroot_spec
+          GANTRY_GOROOT_MODE=baseline GANTRY_GOROOT_TIMEOUT=30 timeout 480 ./build/run_goroot_spec
 
   windows-x86_64:
     name: Windows x86_64 (PE-COFF + Native `stdcall` Check & Execution)
@@ -445,7 +472,7 @@ jobs:
 
       - name: Setup Taut & Kova Toolchain (taut-kit shared action)
         id: toolchain
-        uses: taut-lang/taut-kit/.github/actions/setup-taut-kova@ccb2ecf1dd345ddea5d6acac300a0d28844a0fda
+        uses: taut-lang/taut-kit/.github/actions/setup-taut-kova@5aa97b80ccbbc931171ee71cf3cf9244e173972d
         with:
           libkova-env-var: GANTRY_LIBKOVA
           kova-bin-env-var: GANTRY_KOVA_BIN

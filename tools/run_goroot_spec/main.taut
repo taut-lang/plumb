@@ -2136,16 +2136,28 @@ fn eval_one_spec(
         return eval_buildrun_spec(gantry_bin, timeout_mode, timeout_bin, timeout_s, task, opts)
     }
     let want_run = task.kind == HDR_RUN || task.kind == HDR_CMPOUT
-    let subcmd = if want_run { "run" } else { "check" }
-    let out = spawn_with_timeout(timeout_mode, timeout_bin, timeout_s, gantry_bin, [subcmd, task.full])
-    if out.exit_code == 124 || out.exit_code == 137 {
-        return SpecOutcome { status = "TIMEOUT", detail = f"TIMEOUT [{subcmd}] {task.name}" }
-    }
-    if out.exit_code == 0 {
+    if want_run {
+        // Build first and execute the compiled binary directly under `timeout` so a timed-out
+        // child is always terminated by `timeout -k 2` and cleaned up (zero orphan `gantry_run_*.bin`).
+        let stamp = time.monotonic_ns()
+        let tag = types2_fnv_hash_hex(task.name)
+        let out_bin = f"{base_tmp_dir()}/gantry_spec_{stamp}_{tag}.bin"
+        let bout = spawn_with_timeout(
+            timeout_mode, timeout_bin, timeout_s, gantry_bin, ["build", task.full, "-o", out_bin]
+        )
+        if bout.exit_code != 0 {
+            discard fs.remove_file(out_bin)
+            return format_cmd_fail("run", task.name, bout)
+        }
+        let rout = spawn_with_timeout(timeout_mode, timeout_bin, timeout_s, out_bin, [])
+        discard fs.remove_file(out_bin)
+        if rout.exit_code != 0 {
+            return format_cmd_fail("run", task.name, rout)
+        }
         if task.kind == HDR_CMPOUT {
             let exp_path = f"{strip_go_ext(task.full)}.out"
             let expected = fs.read(exp_path).unwrap_or("")
-            let got = strip_gantry_built_line(out.stdout)
+            let got = strip_gantry_built_line(rout.stdout)
             if got == expected {
                 return SpecOutcome { status = "PASS", detail = "" }
             }
@@ -2156,7 +2168,14 @@ fn eval_one_spec(
         }
         return SpecOutcome { status = "PASS", detail = "" }
     }
-    format_cmd_fail(subcmd, task.name, out)
+    let out = spawn_with_timeout(timeout_mode, timeout_bin, timeout_s, gantry_bin, ["check", task.full])
+    if out.exit_code == 124 || out.exit_code == 137 {
+        return SpecOutcome { status = "TIMEOUT", detail = f"TIMEOUT [check] {task.name}" }
+    }
+    if out.exit_code == 0 {
+        return SpecOutcome { status = "PASS", detail = "" }
+    }
+    format_cmd_fail("check", task.name, out)
 }
 
 fn write_spec_outcome(res_dir Text, idx Int, oc SpecOutcome) {

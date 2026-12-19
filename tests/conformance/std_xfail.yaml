@@ -1,105 +1,48 @@
 # Gantry 181-Package In-Repo tests/std Expected-Failures (XFAIL) Manifest
-# Auto-generated from live sweep on `tests/std` (PASS=145/179, NA=2).
+# Auto-generated from live sweep on `tests/std` (PASS=164/179, XFAIL=15, NA=2).
 xfails:
-  - case: crypto
-    status: FAIL
-    reason: "FAIL tests/std/crypto [crypto_test] 5.586s (exit=-1)"
-  - case: crypto/ecdsa
-    status: FAIL
-    reason: "FAIL tests/std/crypto/ecdsa [ecdsa_test] 5.305s (exit=1)"
-  - case: crypto/elliptic
-    status: FAIL
-    reason: "FAIL tests/std/crypto/elliptic [elliptic_test] 4.046s (exit=-1)"
-  - case: crypto/mlkem
-    status: FAIL
-    reason: "FAIL tests/std/crypto/mlkem [mlkem_test] 1.638s (exit=-1)"
-  - case: crypto/mlkem/mlkemtest
-    status: FAIL
-    reason: "FAIL tests/std/crypto/mlkem/mlkemtest [mlkemtest_test] 1.653s (exit=-1)"
-  - case: crypto/rsa
-    status: FAIL
-    reason: "FAIL tests/std/crypto/rsa [rsa_test] 21.647s (exit=1)"
   - case: crypto/tls
-    status: FAIL
-    reason: "FAIL tests/std/crypto/tls [tls_test] 26.195s (exit=-1)"
-  - case: crypto/x509
-    status: FAIL
-    reason: "FAIL tests/std/crypto/x509 [x509_test] 21.097s (exit=1)"
-  - case: embed
-    status: FAIL
-    reason: "FAIL tests/std/embed [embed_test] 2.159s (exit=1)"
-  - case: encoding/json/jsontext
-    status: COMPILE_ERR
-    reason: "FAIL tests/std/encoding/json/jsontext [jsontext_test] [mir failed]"
-  - case: encoding/json/v2
-    status: COMPILE_ERR
-    reason: "FAIL tests/std/encoding/json/v2 [json_test] [mir failed]"
-  - case: go/importer
-    status: FAIL
-    reason: "FAIL tests/std/go/importer [importer_test] 12.010s (exit=1)"
-  - case: html/template
-    status: FAIL
-    reason: "FAIL tests/std/html/template [template_test] 6.250s (exit=1)"
-  - case: iter
-    status: FAIL
-    reason: "FAIL tests/std/iter [iter_test] 0.394s (exit=1)"
-  - case: log/syslog
-    status: FAIL
-    reason: "FAIL tests/std/log/syslog [syslog_test] 1.825s (exit=1)"
-  - case: net
-    status: COMPILE_ERR
-    reason: "FAIL tests/std/net [net_test] [mir failed]"
+    status: TIMEOUT
+    reason: "FAIL tests/std/crypto/tls [tls_test] (timeout/exit)"
   - case: net/http
     status: FAIL
-    reason: "FAIL tests/std/net/http [http_test] 41.284s (exit=-1)"
+    reason: "FAIL tests/std/net/http [http_test] 43.339s (exit=2)"
   - case: net/http/httptest
     status: FAIL
-    reason: "FAIL tests/std/net/http/httptest [httptest_test] 40.463s (exit=-1)"
+    reason: "FAIL tests/std/net/http/httptest [httptest_test] 36.648s (exit=-1)"
   - case: net/http/httputil
     status: FAIL
-    reason: "FAIL tests/std/net/http/httputil [httputil_test] 44.268s (exit=-1)"
+    reason: "FAIL tests/std/net/http/httputil [httputil_test] 36.781s (exit=1)"
   - case: net/http/pprof
     status: FAIL
-    reason: "FAIL tests/std/net/http/pprof [pprof_test] 49.276s (exit=-1)"
+    reason: "FAIL tests/std/net/http/pprof [pprof_test] 40.784s (exit=-1)"
   - case: net/rpc
     status: FAIL
-    reason: "FAIL tests/std/net/rpc [rpc_test] 53.434s (exit=-1)"
+    reason: "FAIL tests/std/net/rpc [rpc_test] 45.492s (exit=2)"
   - case: net/rpc/jsonrpc
     status: TIMEOUT
     reason: "exceeded 60s limit (killed)"
   - case: os
     status: TIMEOUT
     reason: "exceeded 60s limit (killed)"
-  - case: os/signal
-    status: FAIL
-    reason: "FAIL tests/std/os/signal [signal_test] 3.995s (exit=2)"
   - case: os/user
     status: FAIL
-    reason: "FAIL tests/std/os/user [user_test] 1.226s (exit=1)"
+    reason: "FAIL tests/std/os/user [user_test] 1.697s (exit=1)"
   - case: plugin
     status: FAIL
-    reason: "FAIL tests/std/plugin [plugin_test] 1.038s (exit=1)"
-  - case: reflect
-    status: FAIL
-    reason: "FAIL tests/std/reflect [reflect_test] 2.960s (exit=1)"
+    reason: "FAIL tests/std/plugin [plugin_test] 1.547s (exit=1)"
   - case: runtime
     status: TIMEOUT
     reason: "exceeded 60s limit (killed)"
-  - case: runtime/debug
-    status: FAIL
-    reason: "FAIL tests/std/runtime/debug [debug_test] 1.483s (exit=1)"
   - case: runtime/pprof
     status: TIMEOUT
     reason: "exceeded 60s limit (killed)"
   - case: runtime/trace
     status: FAIL
-    reason: "FAIL tests/std/runtime/trace [trace_test] 1.317s (exit=-1)"
+    reason: "FAIL tests/std/runtime/trace [trace_test] 1.460s (exit=-1)"
   - case: testing/quick
     status: FAIL
-    reason: "FAIL tests/std/testing/quick [quick_test] 2.781s (exit=2)"
+    reason: "FAIL tests/std/testing/quick [quick_test] 3.293s (exit=2)"
   - case: testing/synctest
     status: FAIL
-    reason: "FAIL tests/std/testing/synctest [synctest_test] 0.766s (exit=-1)"
-  - case: text/template
-    status: FAIL
-    reason: "FAIL tests/std/text/template [template_test] 4.495s (exit=1)"
+    reason: "FAIL tests/std/testing/synctest [synctest_test] 0.806s (exit=2)"

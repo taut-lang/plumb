@@ -1559,15 +1559,46 @@ impl MirBuilder {
             self.last_call_res_tys = [front.TY_INT]
             return Ok((rc, front.TY_INT))
         }
-        if (fn_name == "Read" || fn_name == "Write") && len(args) == 2 {
+        if fn_name.match("Read" | "Write" | "ReadNB" | "WriteNB") && len(args) == 2 {
             let (fd, _) = self.lower_expr_with_hint(args[0], front.TY_INT)?
             let (sl, _) = self.lower_expr(args[1])?
             let bp = self.emit_load_w(sl, 8, 0)
             let bl = self.emit_load_off_w(sl, 8, 8, 0)
-            let rsym = if fn_name == "Read" { "gantry_rt_tcp_read" } else { "gantry_rt_tcp_write" }
+            let rsym = if fn_name == "Read" {
+                "gantry_rt_tcp_read"
+            } else if fn_name == "Write" {
+                "gantry_rt_tcp_write"
+            } else if fn_name == "ReadNB" {
+                "gantry_rt_tcp_read_nb"
+            } else {
+                "gantry_rt_tcp_write_nb"
+            }
             let n = self.emit_rt_call(rsym, [fd, bp, bl], 8)
             self.last_call_res_tys = [front.TY_INT]
             return Ok((n, front.TY_INT))
+        }
+        if fn_name == "Poll" && len(args) == 3 {
+            let (fd, _) = self.lower_expr_with_hint(args[0], front.TY_INT)?
+            let (mode, _) = self.lower_expr_with_hint(args[1], front.TY_INT)?
+            let (tms, _) = self.lower_expr_with_hint(args[2], front.TY_INT)?
+            let rc = self.emit_rt_call("gantry_rt_tcp_poll", [fd, mode, tms], 8)
+            self.last_call_res_tys = [front.TY_INT]
+            return Ok((rc, front.TY_INT))
+        }
+        if fn_name == "Shutdown" && len(args) == 2 {
+            let (fd, _) = self.lower_expr_with_hint(args[0], front.TY_INT)?
+            let (how, _) = self.lower_expr_with_hint(args[1], front.TY_INT)?
+            let rc = self.emit_rt_call("gantry_rt_tcp_shutdown", [fd, how], 8)
+            self.last_call_res_tys = [front.TY_INT]
+            return Ok((rc, front.TY_INT))
+        }
+        if fn_name == "SetBuf" && len(args) == 3 {
+            let (fd, _) = self.lower_expr_with_hint(args[0], front.TY_INT)?
+            let (is_wr, _) = self.lower_expr_with_hint(args[1], front.TY_INT)?
+            let (sz, _) = self.lower_expr_with_hint(args[2], front.TY_INT)?
+            let rc = self.emit_rt_call("gantry_rt_tcp_set_buf", [fd, is_wr, sz], 8)
+            self.last_call_res_tys = [front.TY_INT]
+            return Ok((rc, front.TY_INT))
         }
         if fn_name == "AddrStr" && len(args) == 1 {
             let (fd, _) = self.lower_expr_with_hint(args[0], front.TY_INT)?

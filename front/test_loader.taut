@@ -50,10 +50,36 @@ pub pure fn is_go_test_func_name(name Text) Bool {
 /// Formal `@verify.checkfree` Go `-run` substring match helper (`empty pat` always matches).
 @verify.checkfree
 pub pure fn test_run_filter_matches(name Text, pat Text) Bool {
-    if pat.is_empty() {
+    let np = pat.len()
+    if np == 0 {
         return true
     }
-    name.contains(pat)
+    let nn = name.len()
+    if np > nn {
+        return false
+    }
+    let limit = nn - np
+    var i = 0
+    while i <= limit
+        invariant 0 <= i && i <= limit + 1
+    {
+        var j = 0
+        var matched = true
+        while j < np
+            invariant 0 <= j && j <= np
+        {
+            if name.byte_at(i + j) != pat.byte_at(j) {
+                matched = false
+                break
+            }
+            j += 1
+        }
+        if matched {
+            return true
+        }
+        i += 1
+    }
+    false
 }
 
 /// Detects the full Go version (e.g. `1.27.4`) from `<stdlib_src_dir>/../VERSION`.

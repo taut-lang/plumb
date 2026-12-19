@@ -602,65 +602,347 @@ func ResolveUnixAddr(network, address string) (*UnixAddr, error) {
 	return &UnixAddr{Name: address, Net: network}, nil
 }
 
-type TCPConn struct { fd int; laddr *TCPAddr; raddr *TCPAddr; closed bool }
+type TCPConn struct {
+	fd        int
+	laddr     *TCPAddr
+	raddr     *TCPAddr
+	closed    bool
+	mu        sync.Mutex
+	rdeadline time.Time
+	wdeadline time.Time
+}
 func (c *TCPConn) Read(b []byte) (int, error) {
-	if c == nil || c.closed || c.fd < 0 { return 0, &OpError{Op: "read", Net: "tcp", Err: ErrClosed} }
-	n := gantryNetRt.Read(c.fd, b)
-	if n == 0 { return 0, io.EOF }
-	if n < 0 { return 0, &OpError{Op: "read", Net: "tcp", Err: ErrClosed} }
-	return n, nil
+	if c == nil { return 0, &OpError{Op: "read", Net: "tcp", Err: ErrClosed} }
+	for {
+		c.mu.Lock()
+		closed := c.closed
+		dl := c.rdeadline
+		fd := c.fd
+		c.mu.Unlock()
+		if closed || fd < 0 {
+			return 0, &OpError{Op: "read", Net: "tcp", Err: ErrClosed}
+		}
+		if !dl.IsZero() && !time.Now().Before(dl) {
+			return 0, &OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}
+		}
+		if len(b) == 0 {
+			return 0, nil
+		}
+		n := gantryNetRt.ReadNB(fd, b)
+		if n > 0 {
+			return n, nil
+		}
+		if n == 0 {
+			return 0, io.EOF
+		}
+		if n == -2 {
+			waitMs := 10
+			if !dl.IsZero() {
+				rem := time.Until(dl)
+				if rem <= 0 {
+					return 0, &OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}
+				}
+				ms := int(rem / time.Millisecond)
+				if ms < 1 { ms = 1 }
+				if ms < waitMs { waitMs = ms }
+			}
+			pr := gantryNetRt.Poll(fd, 0, waitMs)
+			if pr == -2 {
+				return 0, &OpError{Op: "read", Net: "tcp", Err: ErrClosed}
+			}
+			continue
+		}
+		return 0, &OpError{Op: "read", Net: "tcp", Err: ErrClosed}
+	}
 }
 func (c *TCPConn) Write(b []byte) (int, error) {
-	if c == nil || c.closed || c.fd < 0 { return 0, &OpError{Op: "write", Net: "tcp", Err: ErrClosed} }
-	n := gantryNetRt.Write(c.fd, b)
-	if n < 0 { return 0, &OpError{Op: "write", Net: "tcp", Err: ErrClosed} }
-	return n, nil
+	if c == nil { return 0, &OpError{Op: "write", Net: "tcp", Err: ErrClosed} }
+	if len(b) == 0 {
+		c.mu.Lock()
+		closed := c.closed
+		dl := c.wdeadline
+		fd := c.fd
+		c.mu.Unlock()
+		if closed || fd < 0 { return 0, &OpError{Op: "write", Net: "tcp", Err: ErrClosed} }
+		if !dl.IsZero() && !time.Now().Before(dl) {
+			return 0, &OpError{Op: "write", Net: "tcp", Err: os.ErrDeadlineExceeded}
+		}
+		return 0, nil
+	}
+	total := 0
+	for total < len(b) {
+		c.mu.Lock()
+		closed := c.closed
+		dl := c.wdeadline
+		fd := c.fd
+		c.mu.Unlock()
+		if closed || fd < 0 {
+			return total, &OpError{Op: "write", Net: "tcp", Err: ErrClosed}
+		}
+		if !dl.IsZero() && !time.Now().Before(dl) {
+			return total, &OpError{Op: "write", Net: "tcp", Err: os.ErrDeadlineExceeded}
+		}
+		n := gantryNetRt.WriteNB(fd, b[total:])
+		if n > 0 {
+			total += n
+			continue
+		}
+		if n == -2 {
+			waitMs := 10
+			if !dl.IsZero() {
+				rem := time.Until(dl)
+				if rem <= 0 {
+					return total, &OpError{Op: "write", Net: "tcp", Err: os.ErrDeadlineExceeded}
+				}
+				ms := int(rem / time.Millisecond)
+				if ms < 1 { ms = 1 }
+				if ms < waitMs { waitMs = ms }
+			}
+			pr := gantryNetRt.Poll(fd, 1, waitMs)
+			if pr == -2 {
+				return total, &OpError{Op: "write", Net: "tcp", Err: ErrClosed}
+			}
+			continue
+		}
+		return total, &OpError{Op: "write", Net: "tcp", Err: ErrClosed}
+	}
+	return total, nil
 }
 func (c *TCPConn) Close() error {
-	if c == nil || c.closed { return &OpError{Op: "close", Net: "tcp", Err: ErrClosed} }
+	if c == nil { return &OpError{Op: "close", Net: "tcp", Err: ErrClosed} }
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return &OpError{Op: "close", Net: "tcp", Err: ErrClosed}
+	}
 	c.closed = true
-	gantryNetRt.Close(c.fd)
+	fd := c.fd
 	c.fd = -1
+	c.mu.Unlock()
+	if fd >= 0 {
+		gantryNetRt.Close(fd)
+	}
 	return nil
 }
 func (c *TCPConn) LocalAddr() Addr { if c != nil && c.laddr != nil { return c.laddr }; return &TCPAddr{IP: IPv4(127, 0, 0, 1)} }
 func (c *TCPConn) RemoteAddr() Addr { if c != nil && c.raddr != nil { return c.raddr }; return &TCPAddr{IP: IPv4(127, 0, 0, 1)} }
-func (c *TCPConn) SetDeadline(t time.Time) error { return nil }
-func (c *TCPConn) SetReadDeadline(t time.Time) error { return nil }
-func (c *TCPConn) SetWriteDeadline(t time.Time) error { return nil }
-func (c *TCPConn) CloseRead() error { return nil }
-func (c *TCPConn) CloseWrite() error { return nil }
+func (c *TCPConn) SetDeadline(t time.Time) error {
+	if c == nil { return syscall.EINVAL }
+	c.mu.Lock()
+	if c.closed || c.fd < 0 {
+		c.mu.Unlock()
+		return &OpError{Op: "set", Net: "tcp", Err: ErrClosed}
+	}
+	c.rdeadline = t
+	c.wdeadline = t
+	c.mu.Unlock()
+	return nil
+}
+func (c *TCPConn) SetReadDeadline(t time.Time) error {
+	if c == nil { return syscall.EINVAL }
+	c.mu.Lock()
+	if c.closed || c.fd < 0 {
+		c.mu.Unlock()
+		return &OpError{Op: "set", Net: "tcp", Err: ErrClosed}
+	}
+	c.rdeadline = t
+	c.mu.Unlock()
+	return nil
+}
+func (c *TCPConn) SetWriteDeadline(t time.Time) error {
+	if c == nil { return syscall.EINVAL }
+	c.mu.Lock()
+	if c.closed || c.fd < 0 {
+		c.mu.Unlock()
+		return &OpError{Op: "set", Net: "tcp", Err: ErrClosed}
+	}
+	c.wdeadline = t
+	c.mu.Unlock()
+	return nil
+}
+func (c *TCPConn) CloseRead() error {
+	if c == nil { return syscall.EINVAL }
+	c.mu.Lock()
+	closed := c.closed
+	fd := c.fd
+	c.mu.Unlock()
+	if closed || fd < 0 { return &OpError{Op: "close", Net: "tcp", Err: ErrClosed} }
+	gantryNetRt.Shutdown(fd, 0)
+	return nil
+}
+func (c *TCPConn) CloseWrite() error {
+	if c == nil { return syscall.EINVAL }
+	c.mu.Lock()
+	closed := c.closed
+	fd := c.fd
+	c.mu.Unlock()
+	if closed || fd < 0 { return &OpError{Op: "close", Net: "tcp", Err: ErrClosed} }
+	gantryNetRt.Shutdown(fd, 1)
+	return nil
+}
 func (c *TCPConn) SetNoDelay(noDelay bool) error { return nil }
 func (c *TCPConn) SetKeepAlive(keepalive bool) error { return nil }
 func (c *TCPConn) SetKeepAlivePeriod(d time.Duration) error { return nil }
 func (c *TCPConn) SetKeepAliveConfig(config KeepAliveConfig) error { return nil }
 func (c *TCPConn) SetLinger(sec int) error { return nil }
-func (c *TCPConn) SetReadBuffer(bytes int) error { return nil }
-func (c *TCPConn) SetWriteBuffer(bytes int) error { return nil }
-func (c *TCPConn) ReadFrom(r io.Reader) (int64, error) { return io.Copy(c, r) }
-func (c *TCPConn) WriteTo(w io.Writer) (int64, error) { return io.Copy(w, c) }
+func (c *TCPConn) SetReadBuffer(bytes int) error {
+	if c == nil { return syscall.EINVAL }
+	c.mu.Lock()
+	closed := c.closed
+	fd := c.fd
+	c.mu.Unlock()
+	if closed || fd < 0 { return &OpError{Op: "set", Net: "tcp", Err: ErrClosed} }
+	gantryNetRt.SetBuf(fd, 0, bytes)
+	return nil
+}
+func (c *TCPConn) SetWriteBuffer(bytes int) error {
+	if c == nil { return syscall.EINVAL }
+	c.mu.Lock()
+	closed := c.closed
+	fd := c.fd
+	c.mu.Unlock()
+	if closed || fd < 0 { return &OpError{Op: "set", Net: "tcp", Err: ErrClosed} }
+	gantryNetRt.SetBuf(fd, 1, bytes)
+	return nil
+}
+func (c *TCPConn) ReadFrom(r io.Reader) (int64, error) {
+	if c == nil { return 0, &OpError{Op: "readfrom", Net: "tcp", Err: ErrClosed} }
+	var total int64
+	buf := make([]byte, 32*1024)
+	for {
+		nr, er := r.Read(buf)
+		if nr > 0 {
+			nw, ew := c.Write(buf[:nr])
+			if nw > 0 {
+				total += int64(nw)
+			}
+			if ew != nil {
+				return total, ew
+			}
+			if nr != nw {
+				return total, io.ErrShortWrite
+			}
+		}
+		if er != nil {
+			if er == io.EOF {
+				return total, nil
+			}
+			return total, er
+		}
+	}
+}
+func (c *TCPConn) WriteTo(w io.Writer) (int64, error) {
+	if c == nil { return 0, &OpError{Op: "writeto", Net: "tcp", Err: ErrClosed} }
+	var total int64
+	buf := make([]byte, 32*1024)
+	for {
+		nr, er := c.Read(buf)
+		if nr > 0 {
+			nw, ew := w.Write(buf[:nr])
+			if nw > 0 {
+				total += int64(nw)
+			}
+			if ew != nil {
+				return total, ew
+			}
+			if nr != nw {
+				return total, io.ErrShortWrite
+			}
+		}
+		if er != nil {
+			if er == io.EOF {
+				return total, nil
+			}
+			return total, er
+		}
+	}
+}
 func (c *TCPConn) File() (*os.File, error) { return nil, errors.New("not supported") }
 func (c *TCPConn) SyscallConn() (syscall.RawConn, error) { return nil, syscall.EINVAL }
 func (c *TCPConn) MultipathTCP() (bool, error) { return false, nil }
 
-type TCPListener struct { fd int; addr *TCPAddr; closed bool }
+type TCPListener struct {
+	fd       int
+	addr     *TCPAddr
+	closed   bool
+	mu       sync.Mutex
+	deadline time.Time
+}
 func (l *TCPListener) AcceptTCP() (*TCPConn, error) {
-	if l == nil || l.closed || l.fd < 0 { return nil, &OpError{Op: "accept", Net: "tcp", Err: ErrClosed} }
-	cfd := gantryNetRt.Accept(l.fd)
-	if cfd < 0 { return nil, &OpError{Op: "accept", Net: "tcp", Err: ErrClosed} }
-	la := parseTCPAddrStr(gantryNetRt.AddrStr(cfd))
-	return &TCPConn{fd: cfd, laddr: la, raddr: la}, nil
+	if l == nil { return nil, &OpError{Op: "accept", Net: "tcp", Err: ErrClosed} }
+	for {
+		l.mu.Lock()
+		closed := l.closed
+		dl := l.deadline
+		fd := l.fd
+		l.mu.Unlock()
+		if closed || fd < 0 {
+			return nil, &OpError{Op: "accept", Net: "tcp", Err: ErrClosed}
+		}
+		if !dl.IsZero() && !time.Now().Before(dl) {
+			return nil, &OpError{Op: "accept", Net: "tcp", Err: os.ErrDeadlineExceeded}
+		}
+		waitMs := 10
+		if !dl.IsZero() {
+			rem := time.Until(dl)
+			if rem <= 0 {
+				return nil, &OpError{Op: "accept", Net: "tcp", Err: os.ErrDeadlineExceeded}
+			}
+			ms := int(rem / time.Millisecond)
+			if ms < 1 { ms = 1 }
+			if ms < waitMs { waitMs = ms }
+		}
+		pr := gantryNetRt.Poll(fd, 0, waitMs)
+		if pr == 0 {
+			continue
+		}
+		if pr == -2 {
+			return nil, &OpError{Op: "accept", Net: "tcp", Err: ErrClosed}
+		}
+		l.mu.Lock()
+		closed = l.closed
+		fd = l.fd
+		l.mu.Unlock()
+		if closed || fd < 0 {
+			return nil, &OpError{Op: "accept", Net: "tcp", Err: ErrClosed}
+		}
+		cfd := gantryNetRt.Accept(fd)
+		if cfd < 0 {
+			return nil, &OpError{Op: "accept", Net: "tcp", Err: ErrClosed}
+		}
+		la := parseTCPAddrStr(gantryNetRt.AddrStr(cfd))
+		return &TCPConn{fd: cfd, laddr: la, raddr: la}, nil
+	}
 }
 func (l *TCPListener) Accept() (Conn, error) { return l.AcceptTCP() }
 func (l *TCPListener) Close() error {
-	if l == nil || l.closed { return &OpError{Op: "close", Net: "tcp", Err: ErrClosed} }
+	if l == nil { return &OpError{Op: "close", Net: "tcp", Err: ErrClosed} }
+	l.mu.Lock()
+	if l.closed {
+		l.mu.Unlock()
+		return &OpError{Op: "close", Net: "tcp", Err: ErrClosed}
+	}
 	l.closed = true
-	gantryNetRt.Close(l.fd)
+	fd := l.fd
 	l.fd = -1
+	l.mu.Unlock()
+	if fd >= 0 {
+		gantryNetRt.Close(fd)
+	}
 	return nil
 }
 func (l *TCPListener) Addr() Addr { if l != nil && l.addr != nil { return l.addr }; return &TCPAddr{} }
-func (l *TCPListener) SetDeadline(t time.Time) error { return nil }
+func (l *TCPListener) SetDeadline(t time.Time) error {
+	if l == nil { return syscall.EINVAL }
+	l.mu.Lock()
+	if l.closed || l.fd < 0 {
+		l.mu.Unlock()
+		return &OpError{Op: "set", Net: "tcp", Err: ErrClosed}
+	}
+	l.deadline = t
+	l.mu.Unlock()
+	return nil
+}
 func (l *TCPListener) File() (*os.File, error) { return nil, errors.New("not supported") }
 func (l *TCPListener) SyscallConn() (syscall.RawConn, error) { return nil, syscall.EINVAL }
 

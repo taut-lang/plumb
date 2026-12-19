@@ -5,5 +5,5 @@ taut = "0.6"
 min_taut_version = "0.6.1"
 
 [dependencies]
-p9ir = { git = "https://github.com/taut-lang/p9ir.git", rev = "0551635e8bdd194523694f6726eaae515810c9ba" }
+p9ir = { git = "https://github.com/taut-lang/p9ir.git", rev = "7feb14548171143f557b9fceb82da567b038598a" }
 taut_kit = { git = "https://github.com/taut-lang/taut-kit.git", rev = "00b380e606032dd386a8f53bce4740fc3f9037a5" }

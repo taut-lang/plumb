@@ -5,7 +5,7 @@ version = 1
 name = "gantry"
 version = "0.1.0"
 source = "path:."
-sha256 = "8843519a8d45de32c6e2793cfdbf52b9c0774e7f0fa59e4db486d8ab966cc87a"
+sha256 = "7e53499496cf2970953ea71e62f62977f52ae1eabcd07e821d8c72c27a40de78"
 dependencies = ["p9ir", "taut_kit"]
 
 [[package]]
@@ -17,13 +17,13 @@ sha256 = "92b227d674f0442f4878b507f472e3ac88d39ced166cbcbb6911a1f9452debf0"
 [[package]]
 name = "p9ir"
 version = "0.4.0"
-source = "git:https://github.com/taut-lang/p9ir.git#0551635e8bdd194523694f6726eaae515810c9ba"
-sha256 = "60beecde7528d963ed4768da9a40a82b9e78df2758923be5f28a66f5b1dbd669"
+source = "git:https://github.com/taut-lang/p9ir.git#7feb14548171143f557b9fceb82da567b038598a"
+sha256 = "faf8b4ffb87eb98b8a2b2509dfb9caf03e81a7a9c219e353a9c63fd446e79563"
 dependencies = ["kova"]
 
 [[package]]
 name = "taut_kit"
 version = "0.2.0"
-source = "git:https://github.com/taut-lang/taut-kit.git#4b9e8d66e73a366d0d8a6316ee2c97ea397ba0e3"
-sha256 = "d2781209022087d07e169ac455513317eb91033fde38af698144d1283463fb28"
+source = "git:https://github.com/taut-lang/taut-kit.git#00b380e606032dd386a8f53bce4740fc3f9037a5"
+sha256 = "62676b3b820b950bf1bb1c4831b1f92bfbfeab97d54f63ac7f6f1ca0ccb19370"
 

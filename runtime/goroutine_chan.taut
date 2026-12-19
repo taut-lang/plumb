@@ -23,6 +23,14 @@ extern "C" fn pthread_create(
     arg MutPtr[CVoid]
 ) CInt
 @target(os = "macos")
+extern "C" fn pthread_attr_init(attr MutPtr[CVoid]) CInt
+@target(os = "macos")
+extern "C" fn pthread_attr_setstacksize(attr MutPtr[CVoid], stacksize USize) CInt
+@target(os = "macos")
+extern "C" fn pthread_attr_setdetachstate(attr MutPtr[CVoid], detachstate CInt) CInt
+@target(os = "macos")
+extern "C" fn pthread_attr_destroy(attr MutPtr[CVoid]) CInt
+@target(os = "macos")
 extern "C" fn pthread_detach(th PthreadHandle) CInt
 @target(os = "macos")
 extern "C" fn pthread_mutex_init(m MutPtr[CVoid], attr Ptr[CVoid]) CInt
@@ -52,6 +60,14 @@ extern "C" fn pthread_create(
     start_fn Ptr[CVoid],
     arg MutPtr[CVoid]
 ) CInt
+@target(os = "linux")
+extern "C" fn pthread_attr_init(attr MutPtr[CVoid]) CInt
+@target(os = "linux")
+extern "C" fn pthread_attr_setstacksize(attr MutPtr[CVoid], stacksize USize) CInt
+@target(os = "linux")
+extern "C" fn pthread_attr_setdetachstate(attr MutPtr[CVoid], detachstate CInt) CInt
+@target(os = "linux")
+extern "C" fn pthread_attr_destroy(attr MutPtr[CVoid]) CInt
 @target(os = "linux")
 extern "C" fn pthread_detach(th PthreadHandle) CInt
 @target(os = "linux")
@@ -343,21 +359,38 @@ impl CondPtr {
     }
 }
 
+// Compact 2 MiB per-thread stack for spawned goroutines (avoids Linux `ulimit -s 65536`
+// inheriting a 64 MiB stack per pthread while keeping main's large recursion stack intact).
+const RT_GOROUTINE_STACK_BYTES Int = 2097152
+
 @target(os = "macos")
 pub fn rt_os_spawn_detached(fn_ptr Int, arg_ptr Int) Int {
     let th_slot = rt_alloc_zero(16)
+    let attr_slot = rt_alloc_zero(128)
+    let attr_mut = attr_slot.as(MutPtr[CVoid])
+    let init_rc = unsafe { pthread_attr_init(attr_mut) }
+    var attr_ptr = 0.as(Ptr[CVoid])
+    if init_rc == 0i32 {
+        discard unsafe { pthread_attr_setstacksize(attr_mut, RT_GOROUTINE_STACK_BYTES.as(USize)) }
+        // macOS `PTHREAD_CREATE_DETACHED == 2`
+        discard unsafe { pthread_attr_setdetachstate(attr_mut, 2i32) }
+        attr_ptr = attr_slot.as(Ptr[CVoid])
+    }
     let rc = unsafe {
         pthread_create(
             th_slot.as(MutPtr[PthreadHandle]),
-            0.as(Ptr[CVoid]),
+            attr_ptr,
             fn_ptr.as(Ptr[CVoid]),
             arg_ptr.as(MutPtr[CVoid])
         )
     }
-    if rc == 0i32 {
+    if init_rc == 0i32 {
+        discard unsafe { pthread_attr_destroy(attr_mut) }
+    } else if rc == 0i32 {
         let th = PthreadHandle.from_int(rt_read_i64(th_slot, 0))
         unsafe { discard pthread_detach(th) }
     }
+    rt_free_raw(attr_slot)
     rt_free_raw(th_slot)
     rc.as(Int)
 }
@@ -365,18 +398,31 @@ pub fn rt_os_spawn_detached(fn_ptr Int, arg_ptr Int) Int {
 @target(os = "linux")
 pub fn rt_os_spawn_detached(fn_ptr Int, arg_ptr Int) Int {
     let th_slot = rt_alloc_zero(16)
+    let attr_slot = rt_alloc_zero(128)
+    let attr_mut = attr_slot.as(MutPtr[CVoid])
+    let init_rc = unsafe { pthread_attr_init(attr_mut) }
+    var attr_ptr = 0.as(Ptr[CVoid])
+    if init_rc == 0i32 {
+        discard unsafe { pthread_attr_setstacksize(attr_mut, RT_GOROUTINE_STACK_BYTES.as(USize)) }
+        // Linux glibc `PTHREAD_CREATE_DETACHED == 1`
+        discard unsafe { pthread_attr_setdetachstate(attr_mut, 1i32) }
+        attr_ptr = attr_slot.as(Ptr[CVoid])
+    }
     let rc = unsafe {
         pthread_create(
             th_slot.as(MutPtr[PthreadHandle]),
-            0.as(Ptr[CVoid]),
+            attr_ptr,
             fn_ptr.as(Ptr[CVoid]),
             arg_ptr.as(MutPtr[CVoid])
         )
     }
-    if rc == 0i32 {
+    if init_rc == 0i32 {
+        discard unsafe { pthread_attr_destroy(attr_mut) }
+    } else if rc == 0i32 {
         let th = PthreadHandle.from_int(rt_read_i64(th_slot, 0))
         unsafe { discard pthread_detach(th) }
     }
+    rt_free_raw(attr_slot)
     rt_free_raw(th_slot)
     rc.as(Int)
 }
